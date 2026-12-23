@@ -33,6 +33,7 @@ table{width:100%;border-collapse:collapse}td{border-bottom:1px solid var(--line)
 #preview{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:5;overflow:auto;padding:14px;text-align:center}#preview img{width:100%;max-width:620px}
 #busy{position:fixed;inset:0;background:rgba(255,255,255,.55);display:flex;align-items:center;justify-content:center;z-index:10}#busy span{background:var(--ink);color:#fff;border-radius:10px;padding:10px 22px}
 .viewer #calc .btns,.viewer .dep-box,.viewer .card .pay,.viewer .card .edit,.viewer .card .copy,.viewer .card .deplbl,.viewer .card .crew input,.viewer .card .crew button,.viewer #doc>.btns,.viewer #doc details,.viewer #bcancel,.viewer button[onclick="cancelInvoice()"],.viewer #je,.viewer #tr,.viewer nav [data-t=set],.viewer #report button{display:none!important}.viewer select.st{pointer-events:none}
+.ast{display:block;margin-top:4px}.ast .ok{color:#2e7d32}.ast .no{color:#a33}.ast img{display:block;max-height:90px;max-width:100%;border:1px solid var(--line);margin:4px 0}.ast small{display:block}
 #users .u{border-bottom:1px solid var(--line);padding:8px 0}
 #toast{display:none;position:fixed;bottom:14px;inset-inline:14px;margin:auto;max-width:560px;background:var(--ink);color:#fff;border-radius:10px;padding:10px;text-align:center;z-index:9}
 #demo{font-size:13px;text-align:center;color:var(--g)}
@@ -713,8 +714,10 @@ var ASSETS = {}, IMGS = {};
 function loadImg(src){ return new Promise(function(ok,no){ var i=new Image(); i.onload=function(){ok(i)}; i.onerror=no; i.src=src; }); }
 async function prepareAssets(a){
   ASSETS=a;
-  for(var k of ['letterhead','invoice','receipt','payment','delivery','quote','stamp']) if(a[k]) IMGS[k]=await loadImg(a[k]);
-  for(var f of [['fontR','400'],['fontB','700']]) if(a[f[0]]){ var ff=new FontFace('HawiRB','url('+a[f[0]]+')',{weight:f[1]}); await ff.load(); document.fonts.add(ff); }
+  var bad=[];
+  for(var k of ['letterhead','invoice','receipt','payment','delivery','quote','stamp']) if(a[k]) try{ IMGS[k]=await loadImg(a[k]); }catch(e){ bad.push(k) }
+  for(var f of [['fontR','400'],['fontB','700']]) if(a[f[0]]) try{ var ff=new FontFace('HawiRB','url('+a[f[0]]+')',{weight:f[1]}); await ff.load(); document.fonts.add(ff); }catch(e){ bad.push(f[0]) }
+  return bad;
 }
 function dates(iso, offset){
   var d=new Date(iso+'T12:00:00Z'), h=new Date(d.getTime()+(Number(offset)||0)*864e5);
@@ -1316,11 +1319,27 @@ function drawDoc(d){
 }
 function upload(input){
   var f=input.files[0]; if(!f) return; var r=new FileReader();
-  r.onload=function(){ run(call('upload',{kind:input.dataset.asset,data:r.result}), async function(){ await prepareAssets(await call('getAssets')); toast('تم رفع الملف'); }); };
+  r.onload=function(){ run(call('upload',{kind:input.dataset.asset,data:r.result}), async function(){ APP.assets=loadAssets(); await APP.assets; toast('تم رفع الملف وحفظه'); }); };
   r.readAsDataURL(f);
 }
 function saveTelegram(){ run(call('telegram',{token:$('#tgt').value.trim(),chat:$('#tgc').value.trim()}), function(){ toast('تم الربط') }); }
 
+function loadAssets(){
+  assetState(null,'جارٍ التحقق من الملفات المحفوظة…');
+  return call('getAssets').then(async function(a){ var bad=await prepareAssets(a); assetState(a,'',bad); })
+    .catch(function(e){ assetState(null,'تعذر تحميل الملفات المحفوظة: '+(e.message||e)); toast('تعذر تحميل الكليشات'); });
+}
+/* حالة كل كليشة محفوظة في النظام (خانة الاختيار يفرغها المتصفح دائماً) */
+function assetState(a,msg,bad){
+  document.querySelectorAll('#set input[data-asset]').forEach(function(i){
+    var k=i.dataset.asset, box=i.parentNode.querySelector('.ast');
+    if(!box){ box=document.createElement('span'); box.className='ast'; i.parentNode.appendChild(box); }
+    if(!a){ box.textContent=msg; return; }
+    if(bad && bad.indexOf(k)>=0) box.innerHTML='<b class="no">الملف المحفوظ تالف، ارفعه من جديد</b>';
+    else if(a[k]) box.innerHTML='<b class="ok">✓ محفوظة في النظام</b>'+(k.indexOf('font')===0?'':'<img alt="" src="'+a[k]+'">')+'<small>اختر ملفاً فقط إذا أردت تغييرها</small>';
+    else box.innerHTML='<b class="no">لم تُرفع بعد</b>';
+  });
+}
 async function boot(u){
   $('#who').textContent=u.name; 
   APP.user=u; APP.today=new Date(Date.now()+3*36e5).toISOString().slice(0,10);
@@ -1336,7 +1355,7 @@ async function boot(u){
   $('#ditems').addEventListener('input',itemsTotal); $('#dlist').addEventListener('click',function(ev){ var id=ev.target.dataset.doc; if(!id) return; var r=APP.docs.filter(function(x){return x.id===id})[0]; var d=parse(r.data); d.id=r.id; if(d.total==null) d.total=Number(r.total); show(d); });
   $('#calc').addEventListener('input',depInfo); $('#calc').addEventListener('change',depInfo);
   ['#bclient','#bfrom','#bto','#bdetail'].forEach(function(s){ $(s).onchange=billPreview; }); $('#dkind').onchange=docFields; docFields(); $('#events').innerHTML=''; eventCard(); tab('calc');
-  if(u.full){ APP.assets=call('getAssets').then(prepareAssets).catch(function(e){ toast('تعذر تحميل الكليشات') }); }
+  if(u.full){ APP.assets=loadAssets(); }
   if(u.manage && !DEMO){ $('#users').hidden=false; call('users').then(drawUsers).catch(function(e){ toast(e.message) }); }
 }
 (async function(){
