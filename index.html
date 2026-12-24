@@ -43,9 +43,10 @@ table{width:100%;border-collapse:collapse}td{border-bottom:1px solid var(--line)
 .settle{width:100%;margin-top:8px}.act{width:100%;margin-top:6px}.cr.act button{width:auto}.vr{display:flex;justify-content:space-between;align-items:center;font-size:13px}#closebox h4{margin:18px 0 6px;border-bottom:2px solid var(--line);padding-bottom:4px}
 .viewer #closebox .act{display:none!important}body:not(.manager) #closebox .reopen{display:none}
 #attbox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.85);overflow:auto;padding:14px;text-align:center}#attbox img{max-width:100%;display:block;margin:10px auto}#attbox .btn{display:inline-block;margin:8px}
-label.file{display:block;font-size:13px}.attl{cursor:pointer;margin-inline-start:10px;font-size:13px}.viewer .attl{display:none}
+label.file{display:block;font-size:13px}#patt{text-align:center;margin:6px}#patt .link{background:#fff;border-radius:8px;padding:8px 14px;display:inline-block;margin:4px}.attl{cursor:pointer;margin-inline-start:10px;font-size:13px}.viewer .attl{display:none}
 #closebox .crew{display:block;padding:10px 0;border-bottom:1px solid var(--line)}#closebox .crew .ch{display:flex;justify-content:space-between;gap:10px}#closebox .crew>*{width:100%}
 label.file input{width:100%;font-size:12px;margin-top:3px}#closebox .vr{gap:8px;padding:3px 0}#closebox .vr>span:last-child{display:flex;gap:6px;align-items:center;white-space:nowrap}
+#dlist table{width:100%;font-size:12px}#dlist td{padding:6px 3px}#dlist td:last-child>*{display:block;margin:2px 0;white-space:nowrap}#dlist td:last-child button.ghost{padding:4px 10px}
 #users .u{border-bottom:1px solid var(--line);padding:8px 0}
 #toast{display:none;position:fixed;bottom:14px;inset-inline:14px;margin:auto;max-width:560px;background:var(--ink);color:#fff;border-radius:10px;padding:10px;text-align:center;z-index:9}
 #demo{font-size:13px;text-align:center;color:var(--g)}
@@ -117,6 +118,8 @@ label.file input{width:100%;font-size:12px;margin-top:3px}#closebox .vr{gap:8px;
 <div data-for="invoice quote"><label>البنود</label><div id="ditems"></div><button type="button" class="ghost" onclick="itemRow()">+ بند</button><p id="dtotal" class="muted"></p>
 <datalist id="itemnames"><option value="تصوير (أجور المصورين)"><option value="إيجار كاميرا"><option value="مونتاج"><option value="درس أسبوعي (تصوير ومونتاج)"><option value="تصوير درون"><option value="تسويق"><option value="إدارة صفحات التواصل"><option value="تصميم"><option value="لوحة إعلانية"><option value="طباعة"></datalist></div>
 <div data-for="invoice"><label>الدفع<select data-d="paidMode" id="dpaid"><option value="">آجلة (لم تُدفع)</option><option value="all">مدفوعة كاملة</option><option value="part">مدفوع جزء منها</option></select></label></div>
+<div data-for="receipt payment"><label class="file">📎 إرفاق إيصال التحويل (صورة أو PDF، اختياري)<input type="file" class="drc" accept="image/*,application/pdf"></label></div>
+<div data-for="invoice" data-if="paidany"><label class="file">📎 إيصال الدفعة المستلمة (اختياري)<input type="file" class="drc" accept="image/*,application/pdf"></label></div>
 <div data-for="invoice" data-if="part"><label>المبلغ المدفوع<input type="number" data-d="paid"></label></div>
 <div data-for="invoice" data-if="paidany"><label>طريقة الدفع<select data-d="method"><option value="">نقداً (صندوق)</option><option value="بنك">بنك / صرافة</option></select></label></div>
 <div data-for="letter"><label>الموضوع<input data-d="subject"></label><label>النص<textarea data-d="body" rows="8"></textarea></label></div>
@@ -158,7 +161,7 @@ label.file input{width:100%;font-size:12px;margin-top:3px}#closebox .vr{gap:8px;
 <div class="btns"><button onclick="saveTelegram()">ربط التذكيرات</button></div>
 </section>
 </main>
-<div id="preview" hidden><div class="btns" style="justify-content:center"><a id="djpg" class="btn">تنزيل صورة</a><button id="dpdf">تنزيل PDF</button><button class="ghost" onclick="document.querySelector('#preview').hidden=true">إغلاق</button></div><img id="pimg" alt="المستند"></div>
+<div id="preview" hidden><div class="btns" style="justify-content:center"><a id="djpg" class="btn">تنزيل صورة</a><button id="dpdf">تنزيل PDF</button><button class="ghost" onclick="document.querySelector('#preview').hidden=true">إغلاق</button></div><div id="patt"></div><img id="pimg" alt="المستند"></div>
 <div id="attbox" hidden></div>
 <div id="toast"></div>
 <div id="busy" hidden><span>لحظة…</span></div>
@@ -746,7 +749,7 @@ function reverse(S,x,today){
   else { row.type=m.type==='قبض'?'صرف':'قبض'; row.account=m.account||(m.type==='قبض'?(m.bookingId?'1200':'4900'):(String(m.note).indexOf('أجرة ')===0?'2100':'5900')); }
   row.voucher=row.type==='قيد'?'':issueVoucher(S,row,today);
   S.insert('money',row);
-  if(m.bookingId && m.type==='قبض'){ var b=findRow(S,'bookings',m.bookingId); if(b) S.update('bookings',b.id,{paidYER:Math.max(0,num(b.paidYER)-num(m.amountYER)), updated:today}); }
+  if(m.bookingId && m.type==='قبض' && (!m.account||m.account==='1200')){ var b=findRow(S,'bookings',m.bookingId); if(b) S.update('bookings',b.id,{paidYER:Math.max(0,num(b.paidYER)-num(m.amountYER)), updated:today}); }
   if(m.type==='صرف' && String(m.note).indexOf('أجرة ')===0){
     var c=S.list('crew').filter(function(c){return c.bookingId===m.bookingId && c.name===m.party && c.paid===m.date && num(c.amount)===num(m.amount)})[0];
     if(c) S.update('crew',c.id,{paid:''}); }
@@ -1516,8 +1519,13 @@ function makeDoc(){
   if(d.kind==='receipt' && d.src==='invoice' && !d.invoiceId) return toast('اختر الفاتورة');
   if((d.src==='work'||($('#dlink').value==='yes'&&(d.kind==='invoice'))) && !d.bookingId) return toast('اختر العمل');
   if(d.kind==='payment' && $('#dlink').value==='yes' && !d.bookingId && !d.work) return toast('اختر العمل أو اكتب اسمه');
+  var rc=Array.from(document.querySelectorAll('#doc .drc')).filter(function(i){return !i.closest('[hidden]') && i.files.length})[0];
+  readReceipt(rc).then(function(file){ if(file) d.receipt=file; sendDoc(d); }, function(){ toast('تعذر قراءة الإيصال'); });
+}
+function sendDoc(d){
   run(call('doc',d), async function(r){
     await refresh();
+    document.querySelectorAll('#doc .drc').forEach(function(i){i.value=''});
     document.querySelectorAll('#doc input[data-d]:not([type=date])').forEach(function(i){i.value=''}); $('#ditems').innerHTML=''; $('#dpaid').value=''; $('#dlink').value='';
     fillDocLists(); docList(); if(r.total==null) r.total=Number(r.amount)||0; show(r);
   });
@@ -1533,7 +1541,7 @@ async function show(d){
 function drawDoc(d){
   var c=renderDoc(d,APP.settings), jpg=c.toDataURL('image/jpeg',0.92), name=(TITLES[d.kind]||(d.kind==='invoice'?'فاتورة':'خطاب'))+' '+d.id;
   var cw=c.width, ch=c.height; c.width=c.height=1; /* تحرير الذاكرة */
-  $('#preview').hidden=false; $('#pimg').src=jpg;
+  $('#preview').hidden=false; $('#pimg').src=jpg; previewAtt(d);
   $('#djpg').href=jpg; $('#djpg').download=name+'.jpg';
   $('#dpdf').onclick=function(){
     if(!window.jspdf) return toast('تعذر تحميل مكتبة PDF، نزّل الصورة');
@@ -1542,6 +1550,11 @@ function drawDoc(d){
     var k=Math.min(size[0]/cw,size[1]/ch), w=cw*k, h=ch*k;
     var pdf=new jspdf.jsPDF({unit:'mm',format:size,orientation:size[0]>size[1]?'l':'p'}); pdf.addImage(jpg,'JPEG',(size[0]-w)/2,(size[1]-h)/2,w,h); pdf.save(name+'.pdf');
   };
+}
+/* إرفاق الإيصال من شاشة السند نفسها */
+function previewAtt(d){
+  var money=(d.kind==='receipt'||d.kind==='payment') && APP.user && APP.user.edit!==false;
+  APP.shown=d; $('#patt').innerHTML=money?attBtns(d.id):'';
 }
 function upload(input){
   var f=input.files[0]; if(!f) return; var r=new FileReader();
@@ -1661,7 +1674,7 @@ document.addEventListener('change',function(ev){
   var t=ev.target; if(!t.dataset || !t.dataset.att) return;
   var voucher=t.dataset.att;
   readReceipt(t).then(function(d){ if(!d) return;
-    run(call('attach',{voucher:voucher,data:d}), async function(){ await refresh(); docList(); if(!$('#closebox').hidden) openSettle(APP.settling); toast('أُرفق الإيصال'); });
+    run(call('attach',{voucher:voucher,data:d}), async function(){ await refresh(); docList(); if(!$('#preview').hidden && APP.shown) previewAtt(APP.shown); if(!$('#closebox').hidden) openSettle(APP.settling); toast('أُرفق الإيصال'); });
   }, function(){ toast('تعذر قراءة الإيصال'); });
 });
 document.addEventListener('click',function(ev){
