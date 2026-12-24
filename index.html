@@ -47,6 +47,8 @@ label.file{display:block;font-size:13px}#patt{text-align:center;margin:6px}#patt
 #closebox .crew{display:block;padding:10px 0;border-bottom:1px solid var(--line)}#closebox .crew .ch{display:flex;justify-content:space-between;gap:10px}#closebox .crew>*{width:100%}
 label.file input{width:100%;font-size:12px;margin-top:3px}#closebox .vr{gap:8px;padding:3px 0}#closebox .vr>span:last-child{display:flex;gap:6px;align-items:center;white-space:nowrap}
 #dlist table{width:100%;font-size:12px}#dlist td{padding:6px 3px}#dlist td:last-child>*{display:block;margin:2px 0;white-space:nowrap}#dlist td:last-child button.ghost{padding:4px 10px}
+.dr{padding:9px 0;border-bottom:1px solid var(--line)}.dr .ch{display:flex;justify-content:space-between;gap:8px}.dr.off .ch{text-decoration:line-through;opacity:.6}.void{color:#b71c1c}.dr .acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:5px}.dr .acts button.ghost{padding:4px 14px}.delrow{text-align:left;margin-top:6px}[data-purge],[data-delbook]{color:#b71c1c}
+body:not(.manager) .mgr,.viewer .edt,.viewer .mgr{display:none!important}
 #users .u{border-bottom:1px solid var(--line);padding:8px 0}
 #toast{display:none;position:fixed;bottom:14px;inset-inline:14px;margin:auto;max-width:560px;background:var(--ink);color:#fff;border-radius:10px;padding:10px;text-align:center;z-index:9}
 #demo{font-size:13px;text-align:center;color:var(--g)}
@@ -131,8 +133,8 @@ label.file input{width:100%;font-size:12px;margin-top:3px}#closebox .vr{gap:8px;
 <label class="chk"><input type="checkbox" id="bdetail" checked>تفصيل البنود</label>
 <div id="bprev" class="scroll"></div>
 <div class="btns"><button type="button" onclick="makeInvoice()">إصدار الفاتورة</button></div></details>
-<div class="ev"><h3>سجل السندات والفواتير</h3><input id="dsearch" placeholder="ابحث بالرقم أو الاسم"><div id="dlist" class="scroll"></div>
-<div class="row"><label>إلغاء فاتورة (رقمها)<input id="bcancel"></label><button type="button" class="ghost" style="align-self:end" onclick="cancelInvoice()">إلغاء</button></div></div>
+<div class="ev"><h3>سجل السندات والفواتير</h3><div class="row"><label>النوع<select id="dfilter" onchange="docList()"><option value="">كل المستندات</option><option value="receipt">سندات القبض</option><option value="payment">سندات الصرف</option><option value="invoice">الفواتير</option><option value="quote">عروض الأسعار</option><option value="delivery">سندات الاستلام</option><option value="letter">الخطابات</option></select></label><label>بحث<input id="dsearch" placeholder="بالرقم أو الاسم"></label></div><div id="dlist"></div>
+</div>
 </section>
 
 <section id="ops" hidden><label>بحث (اسم مستخدم، رقم حجز أو سند، تاريخ)<input id="logq"></label><div class="btns"><button type="button" class="ghost" id="logv">فحص سلامة السجل</button></div><p class="muted">آخر 150 عملية. للاطلاع فقط.</p><div id="logrows"></div></section>
@@ -594,6 +596,8 @@ function handle(S, action, x, today){
   if(action==='attachments') return attachments(S,x);
   guardClosed(S,action,x);
   switch(action){
+    case 'void': return voidDoc(S,x,today);
+    case 'purge': return purge(S,x,today);
     case 'assign': return assignCrew(S,x);
     case 'closePreview': return closePreview(S,x,today);
     case 'close': return closeJob(S,x,today);
@@ -602,7 +606,7 @@ function handle(S, action, x, today){
     case 'settle': return settleView(S,x,today);
     case 'remit': return remit(S,x,today);
     case 'paySharePartner': return paySharePartner(S,x,today);
-    case 'init': return {atts:attMap(S), posted:postedIds(S), partners:S.list('partners'), closes:S.list('closes'), prices:priceMap(S.prices()), settings:S.settings(), bookings:S.list('bookings'), crew:S.list('crew'), assets:S.list('assets'), services:S.list('services'), docs:S.list('docs'), today:today};
+    case 'init': var vm=voidMap(S); return {voided:vm.voided, rev:vm.rev, atts:attMap(S), posted:postedIds(S), partners:S.list('partners'), closes:S.list('closes'), prices:priceMap(S.prices()), settings:S.settings(), bookings:S.list('bookings'), crew:S.list('crew'), assets:S.list('assets'), services:S.list('services'), docs:S.list('docs'), today:today};
     case 'books': return books(S,x);
     case 'entry': return manualEntry(S,x,today);
     case 'transfer': return transfer(S,x,today);
@@ -912,6 +916,82 @@ function paySharePartner(S,x,today){
   var p=postState(S,c,S.list('money')).parts.filter(function(p){return p.name===x.name})[0];
   if(!p || p.due-p.sent<=0) throw new Error('صُرف نصيبه من قبل');
   return addMoney(S,{type:'صرف',account:'2150',amount:p.due-p.sent,currency:'YER',party:p.name,note:'نصيب من ربح العمل '+x.id,bookingId:x.id,date:today},today);
+}
+
+/* ===== إلغاء وحذف المستندات والحجوزات ===== */
+function isRev(m){ return String(m.note).indexOf('عكس ')===0; }
+function revsOf(money,m){ return money.filter(function(r){return String(r.note).indexOf('عكس '+m.id+' ')===0}); }
+var TRANSFER_ACC=['2150','1101','1102','1103'];
+function lockedRow(S,m){ return m.bookingId && TRANSFER_ACC.indexOf(String(m.account))<0 && closeOf(S,m.bookingId); }
+function voidMap(S){
+  var money=S.list('money'), by={}, o={voided:{},rev:{}};
+  money.forEach(function(m){by[m.id]=m});
+  money.forEach(function(m){ if(!isRev(m)) return; var src=by[String(m.note).split(' ')[1]]; if(!src) return;
+    if(src.voucher) o.voided[src.voucher]=1; if(m.voucher) o.rev[m.voucher]=src.voucher||src.id; });
+  return o;
+}
+function livePayments(S,id){
+  var money=S.list('money');
+  return money.filter(function(m){ return !isRev(m) && !revsOf(money,m).length && (m.bookingId===id || String(m.note).indexOf('سداد الفاتورة '+id)>=0 || String(m.note).indexOf('سداد '+id)>=0); })
+    .map(function(m){return m.voucher});
+}
+function voidDoc(S,x,today){
+  var doc=findRow(S,'docs',x.id); if(!doc) throw new Error('المستند غير موجود');
+  var data=parse(doc.data), money=S.list('money');
+  if(data.cancelled || voidMap(S).voided[doc.id]) throw new Error('ملغى من قبل');
+  if(doc.kind==='receipt'||doc.kind==='payment'){
+    var rows=money.filter(function(m){return m.voucher===doc.id});
+    if(rows.some(isRev)) throw new Error('هذا سند عكسي، لا يُلغى');
+    if(rows.some(function(m){return lockedRow(S,m)})) throw new Error('العمل مقفل، أعد فتحه أولاً');
+    rows.forEach(function(m){ reverse(S,{id:m.id},today); });
+  } else if(doc.kind==='invoice'){
+    var live=livePayments(S,doc.id); if(live.length) throw new Error('ألغ سند القبض أولاً: '+live.join('، '));
+    unbill(S,x); return true;
+  }
+  data.cancelled=true; S.update('docs',doc.id,{data:JSON.stringify(data)});
+  return true;
+}
+/* يحذف حركات مع سنداتها، ولا يحذف سنداً بقيت له حركة أخرى */
+function dropMoney(S,rows){
+  var vouchers={};
+  rows.forEach(function(m){ if(m.voucher) vouchers[m.voucher]=1; S.remove('money',m.id); });
+  var left=S.list('money');
+  Object.keys(vouchers).forEach(function(v){ if(!left.some(function(m){return m.voucher===v}) && findRow(S,'docs',v)) S.remove('docs',v); });
+}
+function purgeVoucher(S,voucher,today){
+  var money=S.list('money'), rows=money.filter(function(m){return m.voucher===voucher});
+  var rev=rows.filter(isRev)[0];
+  if(rev){ var src=findRow(S,'money',String(rev.note).split(' ')[1]); if(src) throw new Error('هذا سند عكسي، احذف السند الأصلي '+(src.voucher||src.id)); }
+  if(rows.some(function(m){return lockedRow(S,m)})) throw new Error('العمل مقفل، أعد فتحه أولاً');
+  var all=rows.slice();
+  rows.forEach(function(m){
+    var back=revsOf(money,m); if(back.length){ all=all.concat(back); return; }
+    if(isRev(m)) return;
+    if(m.bookingId && m.type==='قبض' && (!m.account||m.account==='1200')){ var b=findRow(S,'bookings',m.bookingId); if(b) S.update('bookings',b.id,{paidYER:Math.max(0,num(b.paidYER)-num(m.amountYER)), updated:today}); }
+    if(m.type==='صرف' && String(m.note).indexOf('أجرة ')===0){
+      var c=S.list('crew').filter(function(c){return c.bookingId===m.bookingId && c.paid && c.name===m.party && num(c.amount)===num(m.amount)})[0];
+      if(c) S.update('crew',c.id,{paid:''}); }
+  });
+  dropMoney(S,all);
+}
+function purge(S,x,today){
+  if(x.type==='booking'){
+    var b=findRow(S,'bookings',x.id); if(!b) throw new Error('الحجز غير موجود');
+    var inv=parse(b.data).invoice, row=inv&&findRow(S,'docs',inv);
+    if(row && !parse(row.data).cancelled) throw new Error('الحجز داخل الفاتورة '+inv+'، احذفها أولاً');
+    S.list('closes').filter(function(c){return c.bookingId===b.id}).forEach(function(c){ S.remove('closes',c.id); });
+    dropMoney(S,S.list('money').filter(function(m){return m.bookingId===b.id}));
+    S.list('crew').filter(function(c){return c.bookingId===b.id}).forEach(function(c){ S.remove('crew',c.id); });
+    S.list('docs').filter(function(d){return d.bookingId===b.id}).forEach(function(d){ S.remove('docs',d.id); });
+    S.remove('bookings',b.id); return true;
+  }
+  var doc=findRow(S,'docs',x.id); if(!doc) throw new Error('المستند غير موجود');
+  if(doc.kind==='receipt'||doc.kind==='payment'){ purgeVoucher(S,doc.id,today); if(findRow(S,'docs',doc.id)) S.remove('docs',doc.id); return true; }
+  if(doc.kind==='invoice'){
+    var live=livePayments(S,doc.id); if(live.length) throw new Error('احذف سند القبض أولاً: '+live.join('، '));
+    if(!parse(doc.data).cancelled) unbill(S,x);
+  }
+  S.remove('docs',doc.id); return true;
 }
 /* ===== رسم المستندات على الكليشات (Canvas) ===== */
 var ASSETS = {}, IMGS = {};
@@ -1304,10 +1384,10 @@ function call(action, x){
   }
   return new Promise(function(ok,no){ google.script.run.withSuccessHandler(ok).withFailureHandler(no).api(APP.code||'',action,x); });
 }
-var SLOW=['attach','attachments','settle','remit','paySharePartner','assign','ready','close','reopen','payPartner','closePreview','verifyLog','entry','transfer','reverse','assetSave','assetDelete','login','init','save','doc','money','status','payCrew','bill','unbill','userSave','userDelete','upload'], busyN=0;
+var SLOW=['void','purge','attach','attachments','settle','remit','paySharePartner','assign','ready','close','reopen','payPartner','closePreview','verifyLog','entry','transfer','reverse','assetSave','assetDelete','login','init','save','doc','money','status','payCrew','bill','unbill','userSave','userDelete','upload'], busyN=0;
 function run(p, then){ p.then(then).catch(function(e){ toast(e.message||String(e)) }); }
 (function(){ var real=call; call=function(a,x){ if(SLOW.indexOf(a)<0) return real(a,x); var el=$('#busy'); busyN++; el.hidden=false;
-  var write=['attach','remit','paySharePartner','assign','close','reopen','payPartner','save','doc','money','status','payCrew','bill','unbill','entry','transfer','reverse','assetSave','assetDelete'].indexOf(a)>=0;
+  var write=['void','purge','attach','remit','paySharePartner','assign','close','reopen','payPartner','save','doc','money','status','payCrew','bill','unbill','entry','transfer','reverse','assetSave','assetDelete'].indexOf(a)>=0;
   if(write && !DEMO) x=Object.assign({},x,{_fresh:true});
   return real(a,x).then(function(r){ if(r&&r.__init){ APP.fresh=r.__init; return r.__r; } return r; }).finally(function(){ if(!--busyN) el.hidden=true; }); }; })();
 async function refresh(){ var d=APP.fresh||await call('init'); APP.fresh=null; Object.assign(APP,d);
@@ -1431,6 +1511,7 @@ function drawList(){
      '<div class="row"><label>الحالة<select class="st">'+STATUSES.map(function(s){return '<option'+(s===r.status?' selected':'')+'>'+s+'</option>'}).join('')+'</select></label>'+
      '<label class="deplbl">دفعة / عربون ('+CUR[r.currency].n+')<input type="number" class="dep"></label></div>'+
      '<div class="btns"><button class="pay">تسجيل الدفعة + سند</button><button class="ghost edit">تعديل / عرض السعر</button><button class="ghost copy">تكرار بتاريخ جديد</button></div>'+
+     '<div class="mgr delrow"><button type="button" class="link" data-delbook="'+esc(r.id)+'">حذف الحجز نهائياً</button></div>'+
      (crew.length?'<details'+(APP.openCrew===r.id?' open':'')+'><summary>الطاقم والتكليف ('+crew.filter(function(c){return c.name}).length+' من '+crew.length+' مكلف)</summary>'+crew.map(function(c){ return crewRow(c,r); }).join('')+'</details>':'')+
      closeBar(r)+'</div>';
   }).join(''):'<p class="muted">لا توجد حجوزات بعد.</p>';
@@ -1538,8 +1619,14 @@ async function show(d){
   catch(e){ console.error(e); toast('تعذر إنشاء الملف: '+(e.message||e)); }
   finally{ if(!--busyN) el.hidden=true; }
 }
+function voidStamp(c){
+  var g=c.getContext('2d'), w=c.width, h=c.height; g.save(); g.translate(w/2,h/2); g.rotate(-0.35); g.globalAlpha=0.55;
+  g.strokeStyle=g.fillStyle='#b71c1c'; g.lineWidth=w*0.008; g.strokeRect(-w*0.22,-w*0.08,w*0.44,w*0.16);
+  g.direction='rtl'; g.textAlign='center'; g.textBaseline='middle'; g.font='bold '+Math.round(w*0.11)+'px sans-serif'; g.fillText('ملغي',0,0); g.restore();
+}
 function drawDoc(d){
-  var c=renderDoc(d,APP.settings), jpg=c.toDataURL('image/jpeg',0.92), name=(TITLES[d.kind]||(d.kind==='invoice'?'فاتورة':'خطاب'))+' '+d.id;
+  var c=renderDoc(d,APP.settings); if(d.cancelled||(APP.voided||{})[d.id]) voidStamp(c);
+  var jpg=c.toDataURL('image/jpeg',0.92), name=(TITLES[d.kind]||(d.kind==='invoice'?'فاتورة':'خطاب'))+' '+d.id;
   var cw=c.width, ch=c.height; c.width=c.height=1; /* تحرير الذاكرة */
   $('#preview').hidden=false; $('#pimg').src=jpg; previewAtt(d);
   $('#djpg').href=jpg; $('#djpg').download=name+'.jpg';
@@ -1633,11 +1720,6 @@ function billPreview(){
 function makeInvoice(){
   run(call('bill',billFilter()), async function(d){ await refresh(); billPreview(); toast('صدرت الفاتورة '+d.id); show(d); });
 }
-function cancelInvoice(){
-  var id=$('#bcancel').value.trim(); if(!id) return toast('اكتب رقم الفاتورة');
-  run(call('unbill',{id:id}), async function(n){ await refresh(); billPreview(); toast('رجعت '+n+' أعمال لغير المفوترة'); });
-}
-
 function depInfo(){
   var yes=$('#deppaid').value==='yes'; document.querySelector('.dep-in').hidden=!yes;
   var old=APP.editing && APP.bookings.filter(function(r){return r.id===APP.editing})[0], b=readForm();
@@ -1645,10 +1727,24 @@ function depInfo(){
   $('#deprem').textContent='قيمة العمل '+fmt(q.priceYER)+' ر.ي · المدفوع '+fmt(before+now)+' · المتبقي '+fmt(Math.max(0,q.priceYER-before-now))+' ر.ي';
 }
 function docList(){
-  var names={quote:'عرض سعر',invoice:'فاتورة',receipt:'سند قبض',payment:'سند صرف',delivery:'سند استلام',letter:'خطاب'}, f=$('#dsearch').value.trim();
-  var rows=(APP.docs||[]).filter(function(r){return !f||(r.id+' '+r.party+' '+r.bookingId).indexOf(f)>=0}).slice().reverse().slice(0,40);
-  $('#dlist').innerHTML=rows.length?'<table class="rep">'+rows.map(function(r){return '<tr><td>'+esc(r.id)+'</td><td>'+names[r.kind]+'</td><td>'+esc(r.party)+'</td><td>'+fmt(r.total)+' '+CUR[r.currency||'YER'].n+'</td><td><button type="button" class="ghost" data-doc="'+esc(r.id)+'">عرض</button>'+(r.kind==='receipt'||r.kind==='payment'?attBtns(r.id):'')+'</td></tr>'}).join('')+'</table>':'<p class="muted">لا يوجد</p>';
+  var names={quote:'عرض سعر',invoice:'فاتورة',receipt:'سند قبض',payment:'سند صرف',delivery:'سند استلام',letter:'خطاب'}, f=$('#dsearch').value.trim(), k=$('#dfilter').value;
+  var all=(APP.docs||[]).filter(function(r){return (!k||r.kind===k) && (!f||(r.id+' '+r.party+' '+r.bookingId).indexOf(f)>=0)}).slice().reverse();
+  $('#dlist').innerHTML=all.length?all.slice(0,100).map(function(r){
+    var off=isOff(r), rv=(APP.rev||{})[r.id], money=r.kind==='receipt'||r.kind==='payment';
+    return '<div class="dr'+(off?' off':'')+'"><div class="ch"><b>'+names[r.kind]+' · '+esc(r.id)+'</b><span>'+fmt(r.total)+' '+CUR[r.currency||'YER'].n+'</span></div>'+
+      '<div class="muted">'+esc(r.party)+' · '+esc(String(r.date).slice(0,10))+(r.bookingId?' · '+esc(r.bookingId):'')+(off?' · <b class="void">ملغي</b>':'')+(rv?' · <b class="void">عكس '+esc(rv)+'</b>':'')+'</div>'+
+      '<div class="acts"><button type="button" class="ghost" data-doc="'+esc(r.id)+'">عرض</button>'+(money?attBtns(r.id):'')+
+      (off||rv?'':'<button type="button" class="link edt" data-void="'+esc(r.id)+'">إلغاء</button>')+
+      '<button type="button" class="link mgr" data-purge="'+esc(r.id)+'">حذف نهائي</button></div></div>'; }).join('')+(all.length>100?'<p class="muted">يظهر أحدث 100، ابحث للوصول للأقدم</p>':''):'<p class="muted">لا يوجد</p>';
 }
+function isOff(r){ return !!(parse(r.data).cancelled || (APP.voided||{})[r.id]); }
+document.addEventListener('click',function(ev){
+  var t=ev.target, d=t.dataset||{};
+  function done(msg){ return async function(){ await refresh(); docList(); drawList(); billPreview(); toast(msg); }; }
+  if(d.void){ if(confirm('إلغاء '+d.void+'؟\nيبقى في السجل عليه «ملغي»، وإن كان سند قبض أو صرف يصدر له سند عكسي.')) run(call('void',{id:d.void}), done('تم الإلغاء')); }
+  else if(d.purge){ if(confirm('حذف '+d.purge+' نهائياً؟\nيُزال من الحسابات ولا يمكن استرجاعه. استخدمه للتجارب والأخطاء فقط.')) run(call('purge',{type:'doc',id:d.purge}), done('تم الحذف')); }
+  else if(d.delbook){ if(confirm('حذف الحجز '+d.delbook+' نهائياً؟\nيُحذف معه كل سنداته وأجوره وإقفاله، ولا يمكن استرجاعه.')) run(call('purge',{type:'booking',id:d.delbook}), done('حُذف الحجز')); }
+});
 
 /* ---- إيصالات التحويل ---- */
 function readReceipt(input){
